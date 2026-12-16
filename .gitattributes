@@ -1,0 +1,4 @@
+# LF везде: shell-скрипты и конфиги монтируются в Linux-контейнеры
+* text=auto eol=lf
+*.png binary
+*.gz binary

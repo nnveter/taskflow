@@ -1,0 +1,8 @@
+/target
+.env
+deploy/nginx/certs/*.key
+deploy/backups/*.sql.gz
+deploy/nginx/certs/*.crt
+# генерируется scripts/deploy.sh (активный цвет blue-green)
+deploy/nginx/upstream/*.conf
+deploy/nginx/upstream/.active.conf.tmp

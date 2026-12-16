@@ -1,0 +1,114 @@
+name: taskflow
+
+x-app-env: &app-env
+  DATABASE_URL: postgres://taskflow:${POSTGRES_PASSWORD}@db:5432/taskflow
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  JWT_TTL_HOURS: "12"
+  DB_MAX_CONNECTIONS: "10"
+  RUST_LOG: taskflow=info,tower_http=info
+  # КР4: токен GitHub необязателен (без него лимит 60 запросов/ч на IP сервера)
+  GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+
+# Общее описание реплики приложения (YAML-якорь), используется обоими цветами
+x-app: &app
+  restart: unless-stopped
+  depends_on:
+    db:
+      condition: service_healthy
+  read_only: true
+  security_opt: ["no-new-privileges:true"]
+  # Частая проверка на старте ускоряет переключение: новый цвет становится
+  # healthy примерно через 1–2 с после запуска, а не через 15 с
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+    interval: 10s
+    timeout: 3s
+    retries: 3
+    start_period: 30s
+    start_interval: 1s
+  # SIGTERM → приложение дорабатывает текущие запросы (graceful shutdown)
+  stop_grace_period: 20s
+  deploy:
+    replicas: 2
+    resources:
+      limits: { cpus: "1.0", memory: 256M }
+  networks: [backend, frontend]
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: taskflow
+      POSTGRES_USER: taskflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./deploy/backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taskflow -d taskflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [backend]
+    # Порт БД не публикуется наружу — доступ только из сети backend
+
+  # Blue-green: два «цвета» приложения, у каждого по 2 реплики. Трафик nginx идёт
+  # только на активный цвет (deploy/nginx/upstream/active.conf), второй цвет
+  # поднимается с новой версией, проверяется и становится активным без простоя.
+  app-blue:
+    <<: *app
+    image: taskflow-app:blue
+    environment:
+      <<: *app-env
+      APP_COLOR: blue
+
+  app-green:
+    <<: *app
+    image: taskflow-app:green
+    environment:
+      <<: *app-env
+      APP_COLOR: green
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    environment:
+      HTTPS_PORT: ${HTTPS_PORT:-8443}
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+      - "${HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      # Монтируется каталог, а не файл: deploy.sh атомарно заменяет active.conf
+      # (rename), и при монтировании файла контейнер продолжал бы видеть старый inode
+      - ./deploy/nginx/upstream:/etc/nginx/upstream:ro
+      - ./deploy/nginx/certs:/etc/nginx/certs:ro
+      - ./deploy/nginx/templates:/etc/nginx/templates:ro
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./docs:/usr/share/nginx/docs:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "--no-check-certificate", "https://127.0.0.1/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    networks: [frontend]
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks: [frontend]
+
+volumes:
+  db-data:
+
+networks:
+  backend:
+    internal: true
+  frontend:

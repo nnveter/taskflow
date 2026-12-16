@@ -1,0 +1,439 @@
+openapi: 3.0.3
+info:
+  title: TaskFlow API
+  version: 1.1.0
+  description: |
+    REST API сервиса управления задачами команды TaskFlow.
+
+    Все ответы имеют единый формат: `{ "success": bool, "data": ..., "error": { "code", "message" } | null, "meta"? }`.
+    Аутентификация — JWT в заголовке `Authorization: Bearer <token>` (получается в `/auth/login` или `/auth/register`).
+servers:
+  - url: /api/v1
+tags:
+  - name: Аутентификация
+  - name: Проекты
+  - name: Участники
+  - name: Задачи
+  - name: Комментарии
+  - name: Интеграции
+security:
+  - bearerAuth: []
+
+paths:
+  /auth/register:
+    post:
+      tags: [Аутентификация]
+      summary: Регистрация пользователя
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201': { $ref: '#/components/responses/AuthOk' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { description: Превышен лимит запросов }
+  /auth/login:
+    post:
+      tags: [Аутентификация]
+      summary: Вход по e-mail и паролю
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/AuthOk' }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { description: Превышен лимит запросов }
+  /auth/me:
+    get:
+      tags: [Аутентификация]
+      summary: Текущий пользователь
+      responses:
+        '200':
+          description: Профиль
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserEnvelope' }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /projects:
+    get:
+      tags: [Проекты]
+      summary: Проекты, в которых состоит пользователь
+      responses:
+        '200':
+          description: Список проектов
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/Project' } }
+    post:
+      tags: [Проекты]
+      summary: Создать проект (создатель становится владельцем)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectInput' }
+      responses:
+        '201': { description: Проект создан }
+        '422': { $ref: '#/components/responses/Error' }
+  /projects/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Проекты]
+      summary: Проект и роль текущего пользователя в нём
+      responses:
+        '200': { description: Проект }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Проекты]
+      summary: Изменить проект (менеджер и выше)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 120 }
+                description: { type: string }
+                is_archived: { type: boolean }
+      responses:
+        '200': { description: Обновлённый проект }
+        '403': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Проекты]
+      summary: Удалить проект (только владелец)
+      responses:
+        '204': { description: Удалён }
+        '403': { $ref: '#/components/responses/Error' }
+  /projects/{id}/stats:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Проекты]
+      summary: Статистика задач по статусам (кэшируется на 30 с)
+      responses:
+        '200':
+          description: Статистика
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          cached: { type: boolean }
+                          stats: { $ref: '#/components/schemas/Stats' }
+  /projects/{id}/activity:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Проекты]
+      summary: Последние 50 событий проекта
+      responses:
+        '200': { description: Журнал активности }
+
+  /projects/{id}/integrations/github:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Интеграции]
+      summary: Подключённые репозитории GitHub и итоги последних синхронизаций
+      responses:
+        '200': { description: Список состояний синхронизации }
+  /projects/{id}/integrations/github/import:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Интеграции]
+      summary: Импорт и синхронизация issues репозитория GitHub (менеджер и выше)
+      description: |
+        Загружает issues (до 300, по 100 на страницу, pull request пропускаются) и создаёт
+        или обновляет задачи проекта. Повторный вызов идемпотентен: задачи связаны с issues
+        через `owner/repo#номер`. Если с прошлого импорта ничего не изменилось, сервер
+        отправляет GitHub условный запрос (ETag), получает 304 и возвращает `not_modified: true`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [repo]
+              properties:
+                repo: { type: string, example: 'tokio-rs/axum', description: 'owner/name или URL репозитория' }
+                state: { type: string, enum: [open, closed, all], default: open }
+                force: { type: boolean, default: false, description: 'Игнорировать ETag и перечитать полностью' }
+      responses:
+        '200':
+          description: Итог импорта
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  repo: { type: string }
+                  not_modified: { type: boolean }
+                  fetched: { type: integer }
+                  created: { type: integer }
+                  updated: { type: integer }
+                  unchanged: { type: integer }
+                  skipped_pull_requests: { type: integer }
+                  truncated: { type: boolean }
+                  duration_ms: { type: integer }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '504': { $ref: '#/components/responses/Error' }
+
+  /projects/{id}/members:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Участники]
+      summary: Участники проекта
+      responses:
+        '200': { description: Список участников }
+    post:
+      tags: [Участники]
+      summary: Добавить участника по e-mail (менеджер и выше)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+                role: { $ref: '#/components/schemas/ProjectRole' }
+      responses:
+        '201': { description: Добавлен }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /projects/{id}/members/{user_id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - { name: user_id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [Участники]
+      summary: Исключить участника (владельца исключить нельзя)
+      responses:
+        '204': { description: Исключён }
+
+  /projects/{id}/tasks:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Задачи]
+      summary: Задачи проекта с фильтрами, поиском и пагинацией
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/TaskStatus' } }
+        - { name: priority, in: query, schema: { $ref: '#/components/schemas/TaskPriority' } }
+        - { name: assignee_id, in: query, schema: { type: string, format: uuid } }
+        - { name: q, in: query, description: Полнотекстовый поиск (русская морфология), schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        '200':
+          description: Страница задач
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/Task' } }
+                      meta: { $ref: '#/components/schemas/PageMeta' }
+    post:
+      tags: [Задачи]
+      summary: Создать задачу (участник и выше)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TaskInput' }
+      responses:
+        '201': { description: Задача создана }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /tasks/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Задачи]
+      summary: Задача
+      responses:
+        '200': { description: Задача }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Задачи]
+      summary: Частичное обновление задачи
+      description: Передайте `null` в `assignee_id`/`due_date`, чтобы очистить поле. Отсутствующие поля не изменяются.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/TaskInput'
+                - properties:
+                    status: { $ref: '#/components/schemas/TaskStatus' }
+      responses:
+        '200': { description: Обновлённая задача }
+    delete:
+      tags: [Задачи]
+      summary: Удалить задачу (автор или менеджер)
+      responses:
+        '204': { description: Удалена }
+        '403': { $ref: '#/components/responses/Error' }
+  /tasks/{id}/comments:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Комментарии]
+      summary: Комментарии к задаче
+      responses:
+        '200': { description: Список комментариев }
+    post:
+      tags: [Комментарии]
+      summary: Добавить комментарий
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, maxLength: 5000 }
+      responses:
+        '201': { description: Комментарий добавлен }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    AuthOk:
+      description: Токен и профиль
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Envelope'
+              - properties:
+                  data:
+                    type: object
+                    properties:
+                      token: { type: string }
+                      user: { $ref: '#/components/schemas/User' }
+    Error:
+      description: Ошибка
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+  schemas:
+    Envelope:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        error: { nullable: true, example: null }
+    ErrorEnvelope:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        data: { nullable: true, example: null }
+        error:
+          type: object
+          properties:
+            code: { type: string, enum: [validation_error, unauthorized, forbidden, not_found, conflict, internal_error] }
+            message: { type: string }
+    PageMeta:
+      type: object
+      properties:
+        total: { type: integer }
+        page: { type: integer }
+        per_page: { type: integer }
+    RegisterRequest:
+      type: object
+      required: [email, full_name, password]
+      properties:
+        email: { type: string, format: email, example: ivanov@example.com }
+        full_name: { type: string, minLength: 2, maxLength: 120, example: Иванов Иван }
+        password: { type: string, minLength: 8, description: Буквы и цифры, example: Secret123 }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        full_name: { type: string }
+        role: { type: string, enum: [admin, member] }
+        created_at: { type: string, format: date-time }
+    UserEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - properties:
+            data: { $ref: '#/components/schemas/User' }
+    ProjectRole: { type: string, enum: [owner, manager, member, viewer] }
+    TaskStatus: { type: string, enum: [todo, in_progress, review, done] }
+    TaskPriority: { type: string, enum: [low, medium, high, critical] }
+    ProjectInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 120 }
+        description: { type: string }
+    Project:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        owner_id: { type: string, format: uuid }
+        is_archived: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    TaskInput:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, maxLength: 200 }
+        description: { type: string }
+        priority: { $ref: '#/components/schemas/TaskPriority' }
+        assignee_id: { type: string, format: uuid, nullable: true }
+        due_date: { type: string, format: date, nullable: true }
+    Task:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: string }
+        status: { $ref: '#/components/schemas/TaskStatus' }
+        priority: { $ref: '#/components/schemas/TaskPriority' }
+        assignee_id: { type: string, format: uuid, nullable: true }
+        assignee_name: { type: string, nullable: true }
+        created_by: { type: string, format: uuid }
+        due_date: { type: string, format: date, nullable: true }
+        external_url: { type: string, nullable: true, description: 'Ссылка на issue, если задача импортирована из GitHub' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    Stats:
+      type: object
+      properties:
+        todo: { type: integer }
+        in_progress: { type: integer }
+        review: { type: integer }
+        done: { type: integer }
+        overdue: { type: integer }

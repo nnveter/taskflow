@@ -1,0 +1,20 @@
+# Принятые риски (пересматриваются при каждом обновлении зависимостей)
+[advisories]
+ignore = [
+    # RUSTSEC-2023-0071 (rsa, Marvin Attack): крейт подтягивается jsonwebtoken/rust_crypto,
+    # но приложение подписывает и проверяет токены только HMAC-SHA256 (Validation::default
+    # разрешает лишь HS256), RSA-расшифрование не используется. Исправленной версии нет.
+    "RUSTSEC-2023-0071",
+    # КР4, 02.12.2026: новые записи базы RustSec. tokio, url и ctutils обновлены
+    # до исправленных версий. Ниже то, что обновить в рамках semver нельзя:
+    # RUSTSEC-2026-0387 (crypto-bigint 0.5, через p256) и RUSTSEC-2026-0620
+    # (curve25519-dalek 4, через ed25519-dalek) подтягивает jsonwebtoken/rust_crypto
+    # для алгоритмов ES256 и EdDSA. Приложение использует только HS256
+    # (Header::default, Validation::default), этот код не вызывается.
+    # Исправления выйдут с jsonwebtoken 12.
+    "RUSTSEC-2026-0387",
+    "RUSTSEC-2026-0620",
+    # RUSTSEC-2026-0459 (libsqlite3-sys): пакет есть только в Cargo.lock (sqlx-sqlite),
+    # в сборку не входит: sqlx подключён без feature «sqlite» (cargo tree -i пуст).
+    "RUSTSEC-2026-0459",
+]

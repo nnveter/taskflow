@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Lint & test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: taskflow_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/taskflow_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Форматирование
+        run: cargo fmt --check
+      - name: Линтер
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Тесты (юнит + интеграционные)
+        run: cargo test --all-targets
+      - name: Аудит зависимостей
+        run: cargo install cargo-audit --locked && cargo audit
+
+  docker:
+    name: Build image
+    needs: check
+    runs-on: ubuntu-latest
+    # Публикация образа и деплой включаются переменной репозитория DEPLOY_ENABLED=true
+    # (Settings → Variables), когда настроены сервер и секреты DEPLOY_*
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          push: true
+          tags: ghcr.io/${{ github.repository }}:${{ github.sha }},ghcr.io/${{ github.repository }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy
+    needs: docker
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Обновление на сервере по SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_KEY }}
+          # Выкатывается образ, собранный и проверенный в job docker (blue-green, без простоя)
+          script: |
+            cd /opt/taskflow && git pull
+            docker pull ghcr.io/${{ github.repository }}:${{ github.sha }}
+            ./scripts/deploy.sh --image ghcr.io/${{ github.repository }}:${{ github.sha }}

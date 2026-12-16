@@ -1,0 +1,2 @@
+# Генерируется entrypoint образа nginx (envsubst) из переменной HTTPS_PORT (.env)
+map $host $https_port { default ${HTTPS_PORT}; }

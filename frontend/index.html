@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TaskFlow — управление задачами команды</title>
+  <link rel="stylesheet" href="/styles.css?v=5">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232f5bea'/><path d='M9 17l5 5 9-11' stroke='white' stroke-width='3' fill='none'/></svg>">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/projects"><span class="logo">✓</span> TaskFlow</a>
+    <nav id="nav" class="nav" hidden>
+      <a href="#/projects">Проекты</a>
+      <a href="/docs.html" target="_blank" rel="noopener">API</a>
+      <span id="whoami" class="muted"></span>
+      <button id="logout" class="btn btn-ghost">Выйти</button>
+    </nav>
+  </header>
+  <main id="app" class="container" aria-live="polite"></main>
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <template id="tpl-auth">
+    <section class="auth-card">
+      <h1>Вход в TaskFlow</h1>
+      <p class="muted">Планируйте задачи команды на канбан-доске</p>
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-mode="login" role="tab">Вход</button>
+        <button class="tab" data-mode="register" role="tab">Регистрация</button>
+      </div>
+      <form id="auth-form" novalidate>
+        <label class="field register-only" hidden>ФИО
+          <input name="full_name" autocomplete="name" maxlength="120">
+        </label>
+        <label class="field">E-mail
+          <input name="email" type="email" autocomplete="email" required>
+        </label>
+        <label class="field">Пароль
+          <input name="password" type="password" autocomplete="current-password" required minlength="8">
+          <small class="hint register-only" hidden>Не менее 8 символов, буквы и цифры</small>
+        </label>
+        <p class="error" id="auth-error" hidden></p>
+        <button class="btn btn-primary btn-block" type="submit">Войти</button>
+      </form>
+    </section>
+  </template>
+
+  <template id="tpl-projects">
+    <section>
+      <div class="page-head">
+        <h1>Мои проекты</h1>
+        <button class="btn btn-primary" id="new-project">+ Новый проект</button>
+      </div>
+      <form id="project-form" class="card inline-form" hidden>
+        <input name="name" placeholder="Название проекта" required maxlength="120">
+        <input name="description" placeholder="Краткое описание" maxlength="500">
+        <button class="btn btn-primary" type="submit">Создать</button>
+      </form>
+      <div id="project-list" class="grid"></div>
+    </section>
+  </template>
+
+  <template id="tpl-board">
+    <section>
+      <div class="page-head">
+        <div>
+          <a href="#/projects" class="muted">← Все проекты</a>
+          <h1 id="project-name"></h1>
+          <p id="project-desc" class="muted"></p>
+        </div>
+        <div class="stats" id="stats"></div>
+      </div>
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="Поиск по задачам…" aria-label="Поиск">
+        <select id="filter-priority" aria-label="Приоритет">
+          <option value="">Все приоритеты</option>
+          <option value="critical">Критический</option>
+          <option value="high">Высокий</option>
+          <option value="medium">Средний</option>
+          <option value="low">Низкий</option>
+        </select>
+        <select id="filter-assignee" aria-label="Исполнитель"><option value="">Все исполнители</option></select>
+        <button class="btn btn-primary" id="new-task">+ Задача</button>
+        <button class="btn" id="github-import" hidden>Импорт из GitHub</button>
+        <button class="btn btn-ghost" id="toggle-side">Команда и активность</button>
+      </div>
+      <div class="board-wrap">
+        <div class="board" id="board"></div>
+        <aside class="side card" id="side" hidden>
+          <h3>Участники</h3>
+          <ul id="members" class="list"></ul>
+          <form id="member-form" class="inline-form">
+            <input name="email" type="email" placeholder="e-mail участника" aria-label="E-mail участника" required>
+            <select name="role" aria-label="Роль участника"><option value="member">Участник</option><option value="manager">Менеджер</option><option value="viewer">Наблюдатель</option></select>
+            <button class="btn" type="submit">Добавить</button>
+          </form>
+          <h3>Последние события</h3>
+          <ul id="activity" class="list small" tabindex="0" aria-label="Журнал событий проекта"></ul>
+        </aside>
+      </div>
+    </section>
+  </template>
+
+  <dialog id="task-dialog">
+    <form id="task-form" method="dialog">
+      <h2 id="task-dialog-title">Задача</h2>
+      <label class="field">Заголовок <input name="title" required maxlength="200"></label>
+      <label class="field">Описание <textarea name="description" rows="4" maxlength="10000"></textarea></label>
+      <div class="row">
+        <label class="field">Статус
+          <select name="status">
+            <option value="todo">К выполнению</option><option value="in_progress">В работе</option>
+            <option value="review">На проверке</option><option value="done">Готово</option>
+          </select>
+        </label>
+        <label class="field">Приоритет
+          <select name="priority">
+            <option value="low">Низкий</option><option value="medium" selected>Средний</option>
+            <option value="high">Высокий</option><option value="critical">Критический</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label class="field">Исполнитель <select name="assignee_id"></select></label>
+        <label class="field">Срок <input name="due_date" type="date"></label>
+      </div>
+      <p id="task-source" class="source-link" hidden></p>
+      <section id="comments-block" hidden>
+        <h3>Комментарии</h3>
+        <ul id="comments" class="list"></ul>
+        <div class="inline-form">
+          <input id="comment-input" placeholder="Написать комментарий…" maxlength="5000">
+          <button class="btn" type="button" id="comment-send">Отправить</button>
+        </div>
+      </section>
+      <p class="error" id="task-error" hidden></p>
+      <div class="dialog-actions">
+        <button class="btn btn-danger" type="button" id="task-delete" hidden>Удалить</button>
+        <span class="spacer"></span>
+        <button class="btn btn-ghost" value="cancel" formnovalidate>Отмена</button>
+        <button class="btn btn-primary" type="submit" id="task-save">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="github-dialog" aria-labelledby="github-title">
+    <form id="github-form" method="dialog">
+      <h2 id="github-title">Импорт задач из GitHub</h2>
+      <p class="muted">Issues репозитория становятся задачами проекта. Повторный импорт обновляет
+        уже загруженные задачи: дубликаты не создаются, закрытые issues переходят в «Готово».</p>
+      <label class="field">Репозиторий
+        <input name="repo" placeholder="owner/name или https://github.com/owner/name" required autocomplete="off">
+      </label>
+      <div class="row">
+        <label class="field">Какие issues
+          <select name="state">
+            <option value="open">Открытые</option><option value="closed">Закрытые</option><option value="all">Все</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" name="force"> Перечитать полностью (без кэша)</label>
+      </div>
+      <p class="error" id="github-error" role="alert" hidden></p>
+      <div id="github-result" class="result" role="status" hidden></div>
+      <h3>Синхронизированные репозитории</h3>
+      <ul id="github-history" class="list small"></ul>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button class="btn btn-ghost" value="cancel" formnovalidate>Закрыть</button>
+        <button class="btn btn-primary" type="submit" id="github-submit">Импортировать</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/app.js?v=6" type="module"></script>
+</body>
+</html>

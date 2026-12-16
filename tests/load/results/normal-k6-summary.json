@@ -1,0 +1,158 @@
+{
+    "metrics": {
+        "http_req_sending": {
+            "med": 0.005379,
+            "max": 0.572485,
+            "p(90)": 0.0124864,
+            "p(95)": 0.015372000000000007,
+            "avg": 0.007344254364924439,
+            "min": 0.001629
+        },
+        "http_req_receiving": {
+            "avg": 0.030040398505048194,
+            "min": -0.940259,
+            "med": 0.02809,
+            "max": 0.263553,
+            "p(90)": 0.046638399999999997,
+            "p(95)": 0.0548821
+        },
+        "http_req_waiting": {
+            "med": 0.832309,
+            "max": 27.29393,
+            "p(90)": 1.5206489999999997,
+            "p(95)": 1.860737200000002,
+            "avg": 0.9441774369386954,
+            "min": 0
+        },
+        "iteration_duration": {
+            "avg": 503.6713575814203,
+            "min": 501.673516,
+            "med": 503.423852,
+            "max": 528.011474,
+            "p(90)": 505.07076820000003,
+            "p(95)": 505.8816999
+        },
+        "vus": {
+            "max": 99,
+            "value": 3,
+            "min": 3
+        },
+        "data_received": {
+            "count": 4560892,
+            "rate": 90731.81695595603
+        },
+        "http_reqs": {
+            "count": 17927,
+            "rate": 356.6296423088781
+        },
+        "http_req_blocked": {
+            "med": 0.00183,
+            "max": 21.831753,
+            "p(90)": 0.003912,
+            "p(95)": 0.0044214000000000015,
+            "avg": 0.004828026440564535,
+            "min": 0.000453
+        },
+        "http_req_duration": {
+            "med": 0.868718,
+            "max": 27.537621,
+            "p(90)": 1.5617535999999999,
+            "p(95)": 1.8925267000000001,
+            "avg": 0.9815620898086762,
+            "min": 0.052993,
+            "thresholds": {
+                "p(95)<300": false
+            }
+        },
+        "http_req_duration{expected_response:true}": {
+            "avg": 0.9815620898086762,
+            "min": 0.052993,
+            "med": 0.868718,
+            "max": 27.537621,
+            "p(90)": 1.5617535999999999,
+            "p(95)": 1.8925267000000001
+        },
+        "vus_max": {
+            "value": 100,
+            "min": 100,
+            "max": 100
+        },
+        "http_req_connecting": {
+            "med": 0,
+            "max": 21.76183,
+            "p(90)": 0,
+            "p(95)": 0,
+            "avg": 0.0020991787806102524,
+            "min": 0
+        },
+        "data_sent": {
+            "count": 6638729,
+            "rate": 132067.1360883347
+        },
+        "iterations": {
+            "count": 5975,
+            "rate": 118.86328514506313
+        },
+        "http_req_tls_handshaking": {
+            "avg": 0,
+            "min": 0,
+            "med": 0,
+            "max": 0,
+            "p(90)": 0,
+            "p(95)": 0
+        },
+        "checks": {
+            "passes": 17925,
+            "fails": 0,
+            "thresholds": {
+                "rate>0.99": false
+            },
+            "value": 1
+        },
+        "http_req_failed": {
+            "passes": 0,
+            "fails": 17927,
+            "thresholds": {
+                "rate<0.01": false
+            },
+            "value": 0
+        }
+    },
+    "setup_data": {
+        "auth": {
+            "headers": {
+                "Authorization": "Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI1MjYyNzlkZC1iMWM5LTQzZGUtYjViZC02NDY2ZjY5MGNjOWYiLCJyb2xlIjoibWVtYmVyIiwiZXhwIjoxNzkzMjYwMjc0LCJpYXQiOjE3OTMyMTcwNzR9.jSTmu-uqpWuDch9ZR30Z2bogGFo4DBpxiAhryE1o-N8"
+            }
+        },
+        "projectId": "7e1a73f5-5856-483a-bc32-52db95238d8b"
+    },
+    "root_group": {
+        "name": "",
+        "path": "",
+        "id": "d41d8cd98f00b204e9800998ecf8427e",
+        "groups": {},
+        "checks": {
+                "доска 200": {
+                    "passes": 5975,
+                    "fails": 0,
+                    "name": "доска 200",
+                    "path": "::доска 200",
+                    "id": "0e1143b110f83df46db2dc14872cf076"
+                },
+                "статистика 200": {
+                    "name": "статистика 200",
+                    "path": "::статистика 200",
+                    "id": "3b0bb4cd78611c34ab0dfdbb40aa5f47",
+                    "passes": 5975,
+                    "fails": 0
+                },
+                "поиск 200": {
+                    "path": "::поиск 200",
+                    "id": "e060e2177ced39cb5fd039d26c50b705",
+                    "passes": 5975,
+                    "fails": 0,
+                    "name": "поиск 200"
+                }
+            }
+    }
+}
